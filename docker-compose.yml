@@ -1,0 +1,20 @@
+services:
+  frontend:
+    build:
+      context: .
+      target: dev
+      dockerfile: Dockerfile
+    environment:
+      VITE_SUPABASE_URL: ${VITE_SUPABASE_URL}
+      VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY}
+    develop:
+      watch:
+      # Surveille les fichiers du projet pour recharger automatiquement apres modifs
+        - path: ./src
+          action: sync
+          target: /app/src
+      # Reconstruit si les dépendances changent
+        - path: ./package.json
+          action: rebuild
+    ports:
+      - "5173:5173"
