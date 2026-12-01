@@ -1,0 +1,535 @@
+# Spécification du diagramme de classes – Application CI-EPT
+
+> Version finale validée — remplace la première proposition.
+> Diagramme associé : [`diagramme-classes.drawio`](./diagramme-classes.drawio) (à ouvrir sur https://app.diagrams.net).
+
+## 1. Objectif général
+
+L'application doit centraliser et digitaliser les activités du Comité Islamique de l'École Polytechnique de Thiès (CI-EPT) : commissions, cours, événements, bibliothèque physique, médiathèque numérique, publications, boutique, cotisations, dons et planning de la mosquée.
+
+Le système conserve les informations des membres, leurs adhésions aux commissions, leurs inscriptions aux cours, leurs participations aux événements, leurs emprunts, leurs commandes et leurs paiements.
+
+**Principe directeur : rester simple.** L'application facilite la vie des membres ; elle ne gère ni sanctions, ni mandats, ni règles complexes.
+
+### Conventions communes à toutes les classes
+
+* Chaque classe possède un identifiant unique `id` et une date de création `created_at` (non représentés dans le diagramme).
+* Les montants sont exprimés en **FCFA** et stockés en `Integer` (pas de centimes, pas d'erreur d'arrondi).
+* Les permissions sont contrôlées **côté serveur** (règles RLS Supabase) et ne dépendent jamais uniquement de l'affichage frontend.
+
+---
+
+## 2. Gestion des utilisateurs et des rôles
+
+### Classe Profil
+
+`Profil` représente toute personne ayant un compte dans l'application. L'email et le mot de passe sont gérés par **Supabase Auth** : le mot de passe n'est jamais stocké dans `Profil`.
+
+**Attributs**
+
+* `prenom : String`
+* `nom : String`
+* `email : String` — repris du compte d'authentification.
+* `telephone : String`
+* `genre : Enum_genre`
+* `role : Enum_role` — rôle global (par défaut `MEMBRE`).
+* `date_inscription : DateTime`
+
+**Fonctionnalités**
+
+* Créer un compte (ouvert à tous, sans validation).
+* Se connecter / se déconnecter.
+* Consulter et modifier son profil.
+* Adhérer à une ou plusieurs commissions.
+* S'inscrire aux cours, participer aux événements.
+* Demander l'emprunt d'un livre.
+* Cotiser, faire un don, commander des produits.
+* Consulter la médiathèque, les publications et le planning.
+* Recevoir des notifications push.
+
+### Enum_role
+
+* `AMIR`
+* `SECRETAIRE_GENERAL`
+* `MEMBRE`
+
+Les présidents de commission ne sont **pas** un rôle de l'enum : un membre est président parce qu'il est désigné comme `president` d'une `Commission` (voir §3). Ajouter une commission ne nécessite donc jamais de modifier l'enum.
+
+### Administrateurs et permissions
+
+Sont **administrateurs** : l'Amir, le Secrétaire général et les présidents de commission.
+
+| Acteur | Droits |
+|---|---|
+| Amir, Secrétaire général | Tous les droits sur toute l'application. |
+| Président Formation | Cours, séances, enregistrements, annonces de cours. |
+| Président Finance | Validation des paiements (cotisations, dons) et des commandes de la boutique ; gestion des produits. |
+| Président Mosquée | Planning (adhan, imamat, Ramadan) ; bibliothèque physique (livres, validation des emprunts). |
+| Autres présidents | Contenus de leur propre commission (événements, publications, médiathèque). |
+| Membre | Consulter, s'inscrire, payer, commander, demander un emprunt. |
+
+Un président n'a de droits d'écriture que sur la section de **sa** commission.
+
+---
+
+## 3. Gestion des commissions
+
+### Classe Commission
+
+**Attributs**
+
+* `nom : String`
+* `description : String`
+
+**Fonctionnalités**
+
+* Créer / modifier une commission (admins globaux).
+* Consulter les commissions et leurs membres.
+* Désigner le président.
+* Consulter les activités (cours, événements, publications) de la commission.
+
+### Classe Adhesion
+
+Lien entre un membre et une commission.
+
+**Attributs**
+
+* `date_adhesion : Date`
+
+### Relations
+
+* **Profil 1 — 0..\* Adhesion 0..\* — 1 Commission** : un membre peut adhérer à plusieurs commissions ; une commission accueille plusieurs membres. Un même membre ne peut adhérer qu'une fois à la même commission.
+* **Profil 0..1 — préside — 0..\* Commission** : chaque commission a **un seul président**.
+* Les mandats (dates de début/fin, historique des bureaux) **ne sont pas gérés** par l'application.
+
+---
+
+## 4. Gestion des cours
+
+### Classe Cours
+
+**Attributs**
+
+* `titre : String`
+* `description : String`
+* `categorie : Enum_categorie_cours`
+* `formateur : String`
+* `date_debut : Date`
+* `statut : Enum_statut_cours`
+* `reserve_a : Enum_genre [0..1]` — vide = cours mixte ; sinon réservé aux hommes ou aux femmes.
+* `lien_whatsapp : String`
+
+**Fonctionnalités**
+
+* Créer / modifier un cours (président Formation, admins globaux).
+* Consulter les cours (un membre ne voit que les cours ouverts à son genre).
+* S'inscrire / se désinscrire.
+* Accéder au groupe WhatsApp.
+
+### Classe InscriptionCours
+
+**Attributs**
+
+* `date_inscription : DateTime`
+
+Inscription libre et immédiate. Un membre ne peut s'inscrire qu'une fois à un même cours, et seulement si `reserve_a` est vide ou égal à son genre.
+
+### Classe Seance
+
+**Attributs**
+
+* `titre : String`
+* `date : DateTime`
+* `statut : Enum_statut_seance`
+* `enregistrement_url : String` — enregistrement audio de la séance.
+* `quiz_url : String`
+
+**Fonctionnalités**
+
+* Ajouter / modifier une séance.
+* Mettre en ligne l'enregistrement audio après la séance.
+* Réécouter l'enregistrement, accéder au quiz.
+
+### Classe AnnonceCours
+
+Informations ponctuelles sur un cours : report, rappel (« cours aujourd'hui »), annulation, information.
+
+**Attributs**
+
+* `message : Text`
+* `type : Enum_type_annonce`
+* `date_publication : DateTime`
+
+**Fonctionnalités**
+
+* Publier une annonce (président Formation, Amir, Secrétaire général).
+* À la publication, une notification push est envoyée **aux inscrits du cours**.
+
+### Relations
+
+* **Profil 1 — 0..\* InscriptionCours 0..\* — 1 Cours**
+* **Cours 1 ◆— 0..\* Seance** (composition : une séance n'existe pas sans son cours).
+* **Cours 1 ◆— 0..\* AnnonceCours** (composition).
+* **Profil 1 — publie — 0..\* AnnonceCours** (auteur).
+* **Commission 1 — organise — 0..\* Cours**.
+
+### Règle d'accès
+
+Les **enregistrements audio** et les **annonces** d'un cours ne sont visibles que par les **inscrits** de ce cours (et par les administrateurs qui le gèrent).
+
+---
+
+## 5. Gestion des événements
+
+### Classe Evenement
+
+**Attributs**
+
+* `titre : String`
+* `categorie : Enum_categorie_evenement`
+* `date_debut : DateTime`
+* `date_fin : DateTime`
+* `lieu : String`
+* `theme : String`
+* `description : String`
+
+**Fonctionnalités**
+
+* Créer / modifier / supprimer un événement (président de la commission organisatrice, admins globaux).
+* Consulter les événements.
+* S'inscrire à un événement ; consulter la liste des participants (admins).
+
+### Classe Participation
+
+**Attributs**
+
+* `date_inscription : DateTime`
+
+### Relations
+
+* **Profil 1 — 0..\* Participation 0..\* — 1 Evenement** — pas d'inscription en double.
+* **Commission 1 — organise — 0..\* Evenement**.
+
+Règle : `date_fin ≥ date_debut`.
+
+---
+
+## 6. Bibliothèque physique
+
+La bibliothèque physique est gérée par le **président de la commission Mosquée**.
+
+### Classe Livre
+
+**Attributs**
+
+* `titre : String`
+* `auteur : String`
+* `categorie : Enum_categorie_livre`
+* `stock_total : Integer` — nombre d'exemplaires possédés.
+* `/nb_disponibles : Integer` — **attribut dérivé** : `stock_total` − nombre d'emprunts `EN_COURS`.
+
+**Fonctionnalités**
+
+* Ajouter / modifier un livre, gérer le stock (président Mosquée).
+* Consulter les livres et leur disponibilité.
+
+### Classe Emprunt
+
+**Attributs**
+
+* `date_demande : DateTime`
+* `date_emprunt : Date [0..1]` — renseignée à la validation.
+* `date_retour_prevue : Date [0..1]` — `date_emprunt` + 1 mois.
+* `date_retour_effective : Date [0..1]`
+* `statut : Enum_statut_emprunt`
+* `valide_par : Profil [0..1]` — gérant ayant validé l'emprunt.
+
+**Cycle de vie**
+
+1. Le membre demande l'emprunt dans l'application → `DEMANDE`.
+2. Le président Mosquée valide et remet le livre → `EN_COURS` (le nombre disponible diminue). Ou il refuse → `REFUSE`.
+3. Le membre peut **renouveler** : `date_retour_prevue` est repoussée d'un mois.
+4. Au retour du livre, le gérant le marque → `RENDU` (le nombre disponible remonte).
+
+**Règles**
+
+* Durée : **1 mois, renouvelable**.
+* Pas de sanction, pas de statut « en retard », pas de limite du nombre d'emprunts.
+* Un emprunt ne peut être validé que si `nb_disponibles > 0`.
+
+### Relations
+
+* **Profil 1 — 0..\* Emprunt 0..\* — 1 Livre**.
+
+---
+
+## 7. Médiathèque (contenus numériques)
+
+### Classe ContenuMediatheque
+
+Contient notamment les **livres numériques**, ainsi que les audios, vidéos et documents.
+
+**Attributs**
+
+* `titre : String`
+* `type : Enum_type_media`
+* `description : String`
+* `auteur : String`
+* `image : String` — illustration.
+* `lien : String` — fichier ou lien externe.
+
+**Fonctionnalités**
+
+* Ajouter / modifier un contenu (administrateurs).
+* Consulter, filtrer par type, lire / écouter / télécharger.
+
+Pas d'emprunt ni de stock pour les contenus numériques.
+
+### Relation
+
+* **Profil 1 — ajoute — 0..\* ContenuMediatheque** (qui a mis le contenu en ligne).
+
+---
+
+## 8. Publications
+
+### Classe Publication
+
+Actualités, communiqués, conférences (avec lien YouTube).
+
+**Attributs**
+
+* `titre : String`
+* `contenu : Text`
+* `image : String [0..1]`
+* `lien_video : String [0..1]`
+* `date_publication : DateTime`
+
+**Fonctionnalités**
+
+* Créer / modifier / supprimer une publication (administrateurs, pour leur commission).
+* Consulter les publications, partager (Web Share API, WhatsApp).
+
+### Relations
+
+* **Profil 1 — rédige — 0..\* Publication** (auteur).
+* **Commission 0..1 — 0..\* Publication** (commission émettrice ; vide = publication générale du bureau).
+
+---
+
+## 9. Boutique et commandes
+
+### Classe Produit
+
+**Attributs**
+
+* `nom : String`
+* `description : String`
+* `categorie : Enum_categorie_produit`
+* `prix : Integer`
+* `stock : Integer`
+* `image : String`
+* `actif : Boolean` — produit visible ou non dans la boutique.
+
+**Fonctionnalités**
+
+* Ajouter / modifier un produit, gérer prix et stock (président Finance, admins globaux).
+* Consulter et filtrer les produits.
+
+### Classe Commande
+
+**Attributs**
+
+* `date_commande : DateTime`
+* `statut : Enum_statut_commande`
+* `/total : Integer` — **dérivé** : somme des `quantite × prix_unitaire` des lignes.
+
+### Classe LigneCommande
+
+**Attributs**
+
+* `quantite : Integer` — strictement positive.
+* `prix_unitaire : Integer` — prix du produit **copié au moment de la commande** (l'historique ne change pas si le prix change).
+
+### Cycle de vie d'une commande
+
+1. Le membre crée la commande → `EN_ATTENTE`, puis paie (voir §10).
+2. Le **président Finance** valide → `VALIDEE`. **Le stock est décrémenté à ce moment seulement.** Ou il annule → `ANNULEE`.
+
+Une commande ne peut être validée que si le stock de chaque produit est suffisant.
+
+### Relations
+
+* **Profil 1 — passe — 0..\* Commande**.
+* **Commande 1 ◆— 1..\* LigneCommande** (composition).
+* **Produit 1 — 0..\* LigneCommande**.
+* **Commande 1 — 0..1 Paiement**.
+
+---
+
+## 10. Paiements : cotisations, dons et commandes
+
+Une seule classe gère les trois types de paiement.
+
+### Classe Paiement
+
+**Attributs**
+
+* `type : Enum_type_paiement`
+* `montant : Integer`
+* `moyen : Enum_moyen_paiement`
+* `reference_transaction : String` — saisie par le membre après le paiement.
+* `statut : Enum_statut_paiement`
+* `date_paiement : DateTime`
+* `mois : Integer [0..1]` et `annee : Integer [0..1]` — uniquement pour une cotisation.
+* `anonyme : Boolean` — uniquement pour un don.
+* `valide_par : Profil [0..1]` — président Finance ayant validé.
+
+### Fonctionnement (option A : déclaratif + validation)
+
+1. Le membre clique sur le bouton **Wave** ou **Orange Money** : il est redirigé vers l'application de paiement.
+2. Il paie, revient dans l'application et saisit la **référence de transaction** → `EN_ATTENTE`.
+3. Le **président Finance** vérifie et passe le paiement à `CONFIRME` ou `REJETE`.
+
+### Règles
+
+* **Cotisation** : montant fixe de **1 000 FCFA**, un paiement = **un mois**. Un membre ne peut pas avoir deux cotisations confirmées pour le même mois.
+* **Don** : montant libre (> 0). Si `anonyme` est vrai, le nom du donateur est caché partout sauf pour la Finance.
+* **Commande** : le montant est égal au total de la commande.
+* L'historique des paiements est conservé ; aucun paiement n'est supprimé.
+
+### Relation
+
+* **Profil 1 — effectue — 0..\* Paiement**.
+
+---
+
+## 11. Planning de la mosquée
+
+### Classe Affectation
+
+Une ligne du planning : qui fait l'adhan, l'imamat ou une activité du Ramadan, à quelle date et pour quelle prière.
+
+**Attributs**
+
+* `date : Date`
+* `tache : Enum_tache`
+* `priere : Enum_priere [0..1]`
+
+**Fonctionnalités**
+
+* Créer / modifier le planning (**président Mosquée**).
+* Consulter le planning (tous les membres, lecture seule).
+
+Les indisponibilités et échanges de créneaux **ne sont pas gérés** dans l'application : ils sont signalés dans le groupe WhatsApp des personnes concernées.
+
+### Relation
+
+* **Profil 1 — est affecté — 0..\* Affectation**.
+
+---
+
+## 12. Notifications et paramètres
+
+### Classe AbonnementPush
+
+Abonnement Web Push d'un appareil (un membre peut avoir plusieurs appareils).
+
+**Attributs**
+
+* `endpoint : String`
+* `cle_p256dh : String`
+* `cle_auth : String`
+
+Relation : **Profil 1 — 0..\* AbonnementPush**.
+
+### Classe Parametre
+
+Valeurs de configuration modifiables sans développeur (ex. `MONTANT_COTISATION = 1000`).
+
+**Attributs**
+
+* `cle : String` (unique)
+* `valeur : String`
+
+### Tâches automatiques
+
+| Déclencheur | Action |
+|---|---|
+| Le **5 de chaque mois**, toute l'année | Notification de rappel de cotisation à **tous** les utilisateurs de l'application. |
+| Publication d'une annonce de cours | Notification aux **inscrits** du cours. |
+
+### Horaires de prière
+
+Calculés par une API externe : aucune classe n'est nécessaire.
+
+---
+
+## 13. Énumérations
+
+| Enum | Valeurs |
+|---|---|
+| `Enum_role` | `AMIR`, `SECRETAIRE_GENERAL`, `MEMBRE` |
+| `Enum_genre` | `HOMME`, `FEMME` |
+| `Enum_statut_cours` | `A_VENIR`, `EN_COURS`, `TERMINE`, `ANNULE` |
+| `Enum_statut_seance` | `PREVUE`, `REPORTEE`, `ANNULEE`, `TERMINEE` |
+| `Enum_type_annonce` | `INFO`, `RAPPEL`, `REPORT`, `ANNULATION` |
+| `Enum_statut_emprunt` | `DEMANDE`, `EN_COURS`, `RENDU`, `REFUSE` |
+| `Enum_type_media` | `LIVRE_NUMERIQUE`, `AUDIO`, `VIDEO`, `DOCUMENT` |
+| `Enum_statut_commande` | `EN_ATTENTE`, `VALIDEE`, `ANNULEE` |
+| `Enum_type_paiement` | `COTISATION`, `DON`, `COMMANDE` |
+| `Enum_moyen_paiement` | `WAVE`, `ORANGE_MONEY` |
+| `Enum_statut_paiement` | `EN_ATTENTE`, `CONFIRME`, `REJETE` |
+| `Enum_tache` | `ADHAN`, `IMAMAT`, `RAMADAN` |
+| `Enum_priere` | `FAJR`, `DHUHR`, `ASR`, `MAGHRIB`, `ISHA`, `JUMUA` |
+| `Enum_categorie_cours` | *à définir par la commission Formation* |
+| `Enum_categorie_evenement` | *à définir* (ex. `CONFERENCE`, `SEMINAIRE`, `SORTIE`…) |
+| `Enum_categorie_livre` | *à définir* (ex. `FIQH`, `AQIDA`, `SIRA`, `TAFSIR`…) |
+| `Enum_categorie_produit` | `VETEMENT`, `ACCESSOIRE`, `EVENEMENT`, `AUTRE` |
+
+---
+
+## 14. Récapitulatif des relations
+
+| # | Relation | Multiplicité |
+|---|---|---|
+| 1 | Profil — Adhesion — Commission | 1 — 0..\* / 0..\* — 1 |
+| 2 | Profil préside Commission | 0..1 — 0..\* |
+| 3 | Commission organise Cours | 1 — 0..\* |
+| 4 | Commission organise Evenement | 1 — 0..\* |
+| 5 | Commission — Publication | 0..1 — 0..\* |
+| 6 | Profil — InscriptionCours — Cours | 1 — 0..\* / 0..\* — 1 |
+| 7 | Cours ◆ Seance | 1 — 0..\* |
+| 8 | Cours ◆ AnnonceCours | 1 — 0..\* |
+| 9 | Profil publie AnnonceCours | 1 — 0..\* |
+| 10 | Profil — Participation — Evenement | 1 — 0..\* / 0..\* — 1 |
+| 11 | Profil — Emprunt — Livre | 1 — 0..\* / 0..\* — 1 |
+| 12 | Profil ajoute ContenuMediatheque | 1 — 0..\* |
+| 13 | Profil rédige Publication | 1 — 0..\* |
+| 14 | Profil passe Commande | 1 — 0..\* |
+| 15 | Commande ◆ LigneCommande | 1 — 1..\* |
+| 16 | Produit — LigneCommande | 1 — 0..\* |
+| 17 | Commande — Paiement | 1 — 0..1 |
+| 18 | Profil effectue Paiement | 1 — 0..\* |
+| 19 | Profil est affecté Affectation | 1 — 0..\* |
+| 20 | Profil — AbonnementPush | 1 — 0..\* |
+
+---
+
+## 15. Consignes d'implémentation (stack React + Supabase)
+
+Le projet n'a pas de backend dédié : il n'y a ni contrôleurs, ni repositories, ni DTO.
+
+1. **Entités** → tables PostgreSQL créées par des migrations versionnées dans `supabase/migrations/`.
+2. **Enums** → types `enum` PostgreSQL (les catégories « à définir » pourront devenir des tables de référence).
+3. **Permissions** → règles **RLS** sur chaque table, conformes au tableau du §2.
+4. **Cohérence** (stock des produits, disponibilité des livres, unicité des inscriptions et cotisations, total des commandes) → contraintes, fonctions SQL et triggers.
+5. **Profil** → table liée 1–1 à `auth.users`, créée automatiquement à l'inscription.
+6. **Tâches planifiées et notifications** → `pg_cron` + Edge Function d'envoi Web Push.
+7. **Frontend** → appels Supabase regroupés par domaine dans `src/services/`, types dans `src/types/`.
+8. Ne pas inventer d'attributs ou de règles absents de cette spécification ; signaler toute ambiguïté avant une modification structurelle.
+
+### Points encore ouverts (non bloquants)
+
+* Valeurs des catégories de cours, d'événements et de livres.
+* Contenu exact du planning du Ramadan (tâches au-delà de l'adhan et de l'imamat).
