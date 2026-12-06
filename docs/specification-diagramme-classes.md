@@ -68,7 +68,7 @@ Sont **administrateurs** : l'Amir, le Secrétaire général et les présidents d
 | Autres présidents | Contenus de leur propre commission (événements, publications, médiathèque). |
 | Membre | Consulter, s'inscrire, payer, commander, demander un emprunt. |
 
-Un président n'a de droits d'écriture que sur la section de **sa** commission.
+Un président n'a de droits d'écriture que sur la section de **sa** commission. Les commissions sont identifiées par leur `code` (voir §3), et non par leur nom.
 
 ---
 
@@ -78,8 +78,11 @@ Un président n'a de droits d'écriture que sur la section de **sa** commission.
 
 **Attributs**
 
-* `nom : String`
+* `code : Enum_code_commission` — identifiant fixe et unique de la commission.
+* `nom : String` — nom affiché, modifiable librement.
 * `description : String`
+
+Le `code` sert à reconnaître une commission de façon fiable : toutes les règles de permission (« le président **Finance** valide les commandes », « le président **Mosquée** gère la bibliothèque »…) s'appuient sur le `code`, jamais sur le `nom`. Renommer une commission ne casse donc aucune permission. Il existe au plus une commission par code.
 
 **Fonctionnalités**
 
@@ -336,6 +339,14 @@ Actualités, communiqués, conférences (avec lien YouTube).
 * Ajouter / modifier un produit, gérer prix et stock (président Finance, admins globaux).
 * Consulter et filtrer les produits.
 
+### Panier
+
+Le membre peut regrouper **plusieurs produits** dans un panier avant de commander : ajouter un produit, retirer un produit, modifier une quantité.
+
+Le panier est **gardé dans l'application** (sur l'appareil du membre) : ce n'est pas une classe du modèle et il n'est pas enregistré en base. Il n'est donc pas retrouvé sur un autre appareil. Le panier ne réserve aucun stock.
+
+Quand le membre valide son panier, l'application crée **une seule `Commande`** contenant **une `LigneCommande` par produit**, puis le membre règle le total en **un seul paiement**.
+
 ### Classe Commande
 
 **Attributs**
@@ -353,7 +364,7 @@ Actualités, communiqués, conférences (avec lien YouTube).
 
 ### Cycle de vie d'une commande
 
-1. Le membre crée la commande → `EN_ATTENTE`, puis paie (voir §10).
+1. Le membre valide son panier : la commande est créée avec toutes ses lignes → `EN_ATTENTE`, puis il paie le total en une fois (voir §10).
 2. Le **président Finance** valide → `VALIDEE`. **Le stock est décrémenté à ce moment seulement.** Ou il annule → `ANNULEE`.
 
 Une commande ne peut être validée que si le stock de chaque produit est suffisant.
@@ -470,6 +481,7 @@ Calculés par une API externe : aucune classe n'est nécessaire.
 | Enum | Valeurs |
 |---|---|
 | `Enum_role` | `AMIR`, `SECRETAIRE_GENERAL`, `MEMBRE` |
+| `Enum_code_commission` | `MOSQUEE`, `FORMATION`, `FINANCE`, `SOCIALE`, `RELATIONS_EXT`, `AUDIOVISUEL`, `FEMININE` |
 | `Enum_genre` | `HOMME`, `FEMME` |
 | `Enum_statut_cours` | `A_VENIR`, `EN_COURS`, `TERMINE`, `ANNULE` |
 | `Enum_statut_seance` | `PREVUE`, `REPORTEE`, `ANNULEE`, `TERMINEE` |
