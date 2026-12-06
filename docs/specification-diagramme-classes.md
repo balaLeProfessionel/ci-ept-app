@@ -63,8 +63,8 @@ Sont **administrateurs** : l'Amir, le Secrétaire général et les présidents d
 |---|---|
 | Amir, Secrétaire général | Tous les droits sur toute l'application. |
 | Président Formation | Cours, séances, enregistrements, annonces de cours. |
-| Président Finance | Validation des paiements (cotisations, dons) et des commandes de la boutique ; gestion des produits. |
-| Président Mosquée | Planning (adhan, imamat, Ramadan) ; bibliothèque physique (livres, validation des emprunts). |
+| Président Finance | Validation des paiements (cotisations, dons) et des commandes de la boutique ; gestion des produits ; réglages du rappel de cotisation. |
+| Président Mosquée | Planning (tâches et affectations : adhan, imamat, Ramadan) ; bibliothèque physique (livres, validation des emprunts). |
 | Autres présidents | Contenus de leur propre commission (événements, publications, médiathèque). |
 | Membre | Consulter, s'inscrire, payer, commander, demander un emprunt. |
 
@@ -417,26 +417,43 @@ Une seule classe gère les trois types de paiement.
 
 ## 11. Planning de la mosquée
 
-### Classe Affectation
+Le planning est **hebdomadaire** : il est défini par jour de la semaine et **se répète chaque semaine** (par exemple pendant tout le Ramadan).
 
-Une ligne du planning : qui fait l'adhan, l'imamat ou une activité du Ramadan, à quelle date et pour quelle prière.
+### Classe Tache
+
+Une tâche à assurer : l'adhan, l'imamat ou une activité du Ramadan (ex. « Préparation Rupture »).
 
 **Attributs**
 
-* `date : Date`
-* `tache : Enum_tache`
-* `priere : Enum_priere [0..1]`
+* `nom : String` — ex. « Préparation Rupture », « Adhan ».
+* `type : Enum_tache`
+* `heure_debut : Time [0..1]` — heure de démarrage (ex. 18h30).
+* `responsable : Profil [0..1]` — responsable de la tâche.
+
+### Classe Affectation
+
+Un membre affecté à une tâche, un jour de la semaine. Plusieurs membres peuvent être affectés à la même tâche le même jour (une équipe).
+
+**Attributs**
+
+* `jour : Enum_jour`
+* `priere : Enum_priere [0..1]` — pour l'adhan et l'imamat.
 
 **Fonctionnalités**
 
-* Créer / modifier le planning (**président Mosquée**).
+* Créer / modifier les tâches et désigner leur responsable (**président Mosquée**).
+* Remplir le planning : affecter les membres à chaque tâche, jour par jour (**président Mosquée**).
 * Consulter le planning (tous les membres, lecture seule).
+
+**Règle** : un membre ne peut être affecté qu'une fois à la même tâche le même jour (et pour la même prière).
 
 Les indisponibilités et échanges de créneaux **ne sont pas gérés** dans l'application : ils sont signalés dans le groupe WhatsApp des personnes concernées.
 
-### Relation
+### Relations
 
+* **Tache 1 — 0..\* Affectation**.
 * **Profil 1 — est affecté — 0..\* Affectation**.
+* **Profil 0..1 — est responsable de — 0..\* Tache**.
 
 ---
 
@@ -456,7 +473,14 @@ Relation : **Profil 1 — 0..\* AbonnementPush**.
 
 ### Classe Parametre
 
-Valeurs de configuration modifiables sans développeur (ex. `MONTANT_COTISATION = 1000`).
+Valeurs de configuration modifiables sans développeur.
+
+| Clé | Valeur par défaut | Modifiable par |
+|---|---|---|
+| `MONTANT_COTISATION` | `1000` | Président Finance, admins globaux |
+| `RAPPEL_JOUR` | `5` (jour du mois) | Président Finance, admins globaux |
+| `RAPPEL_MESSAGE` | texte du rappel | Président Finance, admins globaux |
+| `RAPPEL_ACTIF` | `oui` | Président Finance, admins globaux |
 
 **Attributs**
 
@@ -467,8 +491,10 @@ Valeurs de configuration modifiables sans développeur (ex. `MONTANT_COTISATION 
 
 | Déclencheur | Action |
 |---|---|
-| Le **5 de chaque mois**, toute l'année | Notification de rappel de cotisation à **tous** les utilisateurs de l'application. |
+| Chaque mois, le jour `RAPPEL_JOUR` (par défaut le **5**), toute l'année, si `RAPPEL_ACTIF` | Notification de rappel de cotisation (texte `RAPPEL_MESSAGE`) à **tous** les utilisateurs de l'application. |
 | Publication d'une annonce de cours | Notification aux **inscrits** du cours. |
+
+Le rappel de cotisation est **automatique**, mais le **président Finance** peut modifier ses réglages (jour, message) ou le désactiver.
 
 ### Horaires de prière
 
@@ -493,10 +519,11 @@ Calculés par une API externe : aucune classe n'est nécessaire.
 | `Enum_moyen_paiement` | `WAVE`, `ORANGE_MONEY` |
 | `Enum_statut_paiement` | `EN_ATTENTE`, `CONFIRME`, `REJETE` |
 | `Enum_tache` | `ADHAN`, `IMAMAT`, `RAMADAN` |
+| `Enum_jour` | `LUNDI`, `MARDI`, `MERCREDI`, `JEUDI`, `VENDREDI`, `SAMEDI`, `DIMANCHE` |
 | `Enum_priere` | `FAJR`, `DHUHR`, `ASR`, `MAGHRIB`, `ISHA`, `JUMUA` |
-| `Enum_categorie_cours` | *à définir par la commission Formation* |
-| `Enum_categorie_evenement` | *à définir* (ex. `CONFERENCE`, `SEMINAIRE`, `SORTIE`…) |
-| `Enum_categorie_livre` | *à définir* (ex. `FIQH`, `AQIDA`, `SIRA`, `TAFSIR`…) |
+| `Enum_categorie_cours` | `TAJWID`, `TAFSIR`, `FIQH`, `AQIDA`, `HADITH`, `SIRA`, `LANGUE_ARABE`, `AUTRE` |
+| `Enum_categorie_evenement` | `CONFERENCE`, `SEMINAIRE`, `RAMADAN`, `SORTIE`, `SOCIAL`, `AUTRE` |
+| `Enum_categorie_livre` | `CORAN_TAFSIR`, `HADITH`, `FIQH`, `AQIDA`, `SIRA_HISTOIRE`, `SPIRITUALITE`, `LANGUE_ARABE`, `AUTRE` |
 | `Enum_categorie_produit` | `VETEMENT`, `ACCESSOIRE`, `EVENEMENT`, `AUTRE` |
 
 ---
@@ -525,6 +552,8 @@ Calculés par une API externe : aucune classe n'est nécessaire.
 | 18 | Profil effectue Paiement | 1 — 0..\* |
 | 19 | Profil est affecté Affectation | 1 — 0..\* |
 | 20 | Profil — AbonnementPush | 1 — 0..\* |
+| 21 | Tache — Affectation | 1 — 0..\* |
+| 22 | Profil est responsable de Tache | 0..1 — 0..\* |
 
 ---
 
@@ -533,15 +562,10 @@ Calculés par une API externe : aucune classe n'est nécessaire.
 Le projet n'a pas de backend dédié : il n'y a ni contrôleurs, ni repositories, ni DTO.
 
 1. **Entités** → tables PostgreSQL créées par des migrations versionnées dans `supabase/migrations/`.
-2. **Enums** → types `enum` PostgreSQL (les catégories « à définir » pourront devenir des tables de référence).
+2. **Enums** → types `enum` PostgreSQL (les catégories pourront devenir des tables de référence si elles doivent évoluer souvent).
 3. **Permissions** → règles **RLS** sur chaque table, conformes au tableau du §2.
 4. **Cohérence** (stock des produits, disponibilité des livres, unicité des inscriptions et cotisations, total des commandes) → contraintes, fonctions SQL et triggers.
 5. **Profil** → table liée 1–1 à `auth.users`, créée automatiquement à l'inscription.
 6. **Tâches planifiées et notifications** → `pg_cron` + Edge Function d'envoi Web Push.
 7. **Frontend** → appels Supabase regroupés par domaine dans `src/services/`, types dans `src/types/`.
 8. Ne pas inventer d'attributs ou de règles absents de cette spécification ; signaler toute ambiguïté avant une modification structurelle.
-
-### Points encore ouverts (non bloquants)
-
-* Valeurs des catégories de cours, d'événements et de livres.
-* Contenu exact du planning du Ramadan (tâches au-delà de l'adhan et de l'imamat).
