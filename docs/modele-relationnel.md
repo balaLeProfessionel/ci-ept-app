@@ -9,7 +9,7 @@
 * **Clé primaire** : `id uuid` générée (`gen_random_uuid()`), sauf mention contraire (clé composée ou clé naturelle).
 * **Clé étrangère** : préfixée par `#` dans la notation textuelle, suffixée par `_id` dans les noms de colonnes.
 * Chaque table possède aussi `created_at timestamptz NOT NULL DEFAULT now()` (non répété ci-dessous).
-* Montants en FCFA : `integer`.
+* Montants en FCFA : `numeric(12,2)`, un décimal **exact** (jamais `double precision`, qui produit des erreurs d'arrondi).
 * Dates seules : `date` ; dates avec heure : `timestamptz` ; heures seules : `time`.
 * Les attributs **dérivés** du diagramme (`/nb_disponibles`, `/total`) ne sont pas stockés : ils sont calculés par des **vues** (§6).
 
@@ -247,7 +247,7 @@ CHECK : si `statut = 'EN_COURS'` ou `'RENDU'`, alors `date_emprunt` et `date_ret
 | nom | text | NOT NULL |
 | description | text | |
 | categorie | categorie_produit | NOT NULL |
-| prix | integer | NOT NULL, CHECK (`prix >= 0`) |
+| prix | numeric(12,2) | NOT NULL, CHECK (`prix >= 0`) |
 | stock | integer | NOT NULL DEFAULT 0, CHECK (`stock >= 0`) |
 | image | text | |
 | actif | boolean | NOT NULL DEFAULT true |
@@ -268,7 +268,7 @@ CHECK : si `statut = 'EN_COURS'` ou `'RENDU'`, alors `date_emprunt` et `date_ret
 | commande_id | uuid | **PK**, FK → `commande(id)` ON DELETE CASCADE |
 | produit_id | uuid | **PK**, FK → `produit(id)` |
 | quantite | integer | NOT NULL, CHECK (`quantite > 0`) |
-| prix_unitaire | integer | NOT NULL, CHECK (`prix_unitaire >= 0`) |
+| prix_unitaire | numeric(12,2) | NOT NULL, CHECK (`prix_unitaire >= 0`) |
 
 La clé composée garantit **une ligne par produit** dans une commande.
 
@@ -280,7 +280,7 @@ La clé composée garantit **une ligne par produit** dans une commande.
 | profil_id | uuid | NOT NULL, FK → `profil(id)` |
 | commande_id | uuid | FK → `commande(id)`, nullable, **UNIQUE** |
 | type | type_paiement | NOT NULL |
-| montant | integer | NOT NULL, CHECK (`montant > 0`) |
+| montant | numeric(12,2) | NOT NULL, CHECK (`montant > 0`) |
 | moyen | moyen_paiement | NOT NULL |
 | reference_transaction | text | NOT NULL |
 | statut | statut_paiement | NOT NULL DEFAULT `'EN_ATTENTE'` |
@@ -340,7 +340,7 @@ UNIQUE NULLS NOT DISTINCT (`tache_id`, `profil_id`, `jour`, `priere`) : un membr
 | cle | text | **PK** |
 | valeur | text | NOT NULL |
 
-Valeurs initiales : `MONTANT_COTISATION = 1000`, `RAPPEL_JOUR = 5`, `RAPPEL_MESSAGE = (texte)`, `RAPPEL_ACTIF = true`.
+Valeurs initiales : `MONTANT_COTISATION = 1000.00`, `RAPPEL_JOUR = 5`, `RAPPEL_MESSAGE = (texte)`, `RAPPEL_ACTIF = true`.
 
 ---
 

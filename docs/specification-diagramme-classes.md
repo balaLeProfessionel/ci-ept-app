@@ -14,7 +14,7 @@ Le système conserve les informations des membres, leurs adhésions aux commissi
 ### Conventions communes à toutes les classes
 
 * Chaque classe possède un identifiant unique `id` et une date de création `created_at` (non représentés dans le diagramme).
-* Les montants sont exprimés en **FCFA** et stockés en `Integer` (pas de centimes, pas d'erreur d'arrondi).
+* Les montants sont exprimés en **FCFA** et stockés en `Decimal` : un décimal **exact** à 2 chiffres après la virgule (jamais un nombre à virgule flottante, qui produit des erreurs d'arrondi).
 * Les permissions sont contrôlées **côté serveur** (règles RLS Supabase) et ne dépendent jamais uniquement de l'affichage frontend.
 
 ---
@@ -329,7 +329,7 @@ Actualités, communiqués, conférences (avec lien YouTube).
 * `nom : String`
 * `description : String`
 * `categorie : Enum_categorie_produit`
-* `prix : Integer`
+* `prix : Decimal`
 * `stock : Integer`
 * `image : String`
 * `actif : Boolean` — produit visible ou non dans la boutique.
@@ -353,14 +353,14 @@ Quand le membre valide son panier, l'application crée **une seule `Commande`** 
 
 * `date_commande : DateTime`
 * `statut : Enum_statut_commande`
-* `/total : Integer` — **dérivé** : somme des `quantite × prix_unitaire` des lignes.
+* `/total : Decimal` — **dérivé** : somme des `quantite × prix_unitaire` des lignes.
 
 ### Classe LigneCommande
 
 **Attributs**
 
 * `quantite : Integer` — strictement positive.
-* `prix_unitaire : Integer` — prix du produit **copié au moment de la commande** (l'historique ne change pas si le prix change).
+* `prix_unitaire : Decimal` — prix du produit **copié au moment de la commande** (l'historique ne change pas si le prix change).
 
 ### Cycle de vie d'une commande
 
@@ -387,7 +387,7 @@ Une seule classe gère les trois types de paiement.
 **Attributs**
 
 * `type : Enum_type_paiement`
-* `montant : Integer`
+* `montant : Decimal`
 * `moyen : Enum_moyen_paiement`
 * `reference_transaction : String` — saisie par le membre après le paiement.
 * `statut : Enum_statut_paiement`
@@ -477,7 +477,7 @@ Valeurs de configuration modifiables sans développeur.
 
 | Clé | Valeur par défaut | Modifiable par |
 |---|---|---|
-| `MONTANT_COTISATION` | `1000` | Président Finance, admins globaux |
+| `MONTANT_COTISATION` | `1000.00` | Président Finance, admins globaux |
 | `RAPPEL_JOUR` | `5` (jour du mois) | Président Finance, admins globaux |
 | `RAPPEL_MESSAGE` | texte du rappel | Président Finance, admins globaux |
 | `RAPPEL_ACTIF` | `oui` | Président Finance, admins globaux |
