@@ -17,7 +17,8 @@
 
 - Stack : React + Vite + TypeScript (PWA), Supabase (PostgreSQL, Auth, Storage, RLS, Edge Functions). Pas de serveur dédié : Supabase est le backend.
 - Modèle métier de référence : `docs/specification-diagramme-classes.md`, `docs/diagramme-classes.drawio`, `docs/modele-relationnel.md`, `docs/diagramme-cas-utilisation.drawio`. Toute évolution du modèle met à jour ces documents **et** les migrations.
-- Design de référence : fichier Figma du projet ; ne modifier que le frame « Claude v5 ».
+- Design de référence : fichier Figma du projet ; ne modifier que le frame « Claude v6 ».
+- Règles de design UI/UX : [`docs/regles-ui-ux.md`](docs/regles-ui-ux.md). À appliquer à tout écran, composant ou style, dans Figma comme dans le code.
 
 ## Organisation du dépôt
 
