@@ -94,6 +94,15 @@ $$;
 create function public.creer_profil()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
+  -- messages clairs plutôt qu'une erreur de contrainte (l'inscription est refusée dans les deux cas)
+  if coalesce(trim(new.raw_user_meta_data ->> 'prenom'), '') = ''
+     or coalesce(trim(new.raw_user_meta_data ->> 'nom'), '') = '' then
+    raise exception 'Le prénom et le nom sont obligatoires.';
+  end if;
+  if coalesce(new.raw_user_meta_data ->> 'genre', '') not in ('HOMME', 'FEMME') then
+    raise exception 'Le genre est obligatoire (HOMME ou FEMME).';
+  end if;
+
   insert into public.profil (id, email, prenom, nom, telephone, genre)
   values (
     new.id,
@@ -194,21 +203,27 @@ begin
   if new.type = 'COTISATION' then
     select valeur::numeric(12, 2) into v_montant_cotisation
     from public.parametre where cle = 'MONTANT_COTISATION';
-    if new.montant <> v_montant_cotisation then
+    if v_montant_cotisation is null then
+      raise exception 'Paramètre MONTANT_COTISATION manquant.';
+    end if;
+    if new.montant is distinct from v_montant_cotisation then
       raise exception 'Le montant de la cotisation doit être de % FCFA.', v_montant_cotisation;
     end if;
 
   elsif new.type = 'COMMANDE' then
     select * into v_commande from public.commande where id = new.commande_id;
-    if v_commande.profil_id <> new.profil_id then
+    if not found then
+      raise exception 'Commande introuvable.';
+    end if;
+    if v_commande.profil_id is distinct from new.profil_id then
       raise exception 'Cette commande appartient à un autre membre.';
     end if;
-    if v_commande.statut <> 'EN_ATTENTE' then
+    if v_commande.statut is distinct from 'EN_ATTENTE' then
       raise exception 'Cette commande n''est plus en attente de paiement.';
     end if;
     select coalesce(sum(quantite * prix_unitaire), 0) into v_total
     from public.ligne_commande where commande_id = new.commande_id;
-    if new.montant <> v_total then
+    if new.montant is distinct from v_total then
       raise exception 'Le montant doit être égal au total de la commande (% FCFA).', v_total;
     end if;
   end if;
@@ -224,6 +239,12 @@ create trigger verifier_paiement_avant_insert
 -- -----------------------------------------------------------------------------
 -- 3. Fonctions métier appelées par l'application (RPC)
 -- Chacune vérifie les droits et s'exécute en « tout ou rien ».
+--
+-- Règles à respecter pour toute nouvelle fonction de cette section :
+--   * SECURITY DEFINER contourne la RLS : la fonction doit commencer par son propre
+--     contrôle d'autorisation (public.peut_gerer(...)) ou filtrer sur auth.uid() ;
+--   * verrous toujours dans le même ordre : paiement → commande → produits,
+--     et les produits triés par id (order by), pour éviter les interblocages.
 -- -----------------------------------------------------------------------------
 
 -- 3.1 Passer une commande à partir du panier
@@ -282,6 +303,7 @@ begin
       from public.ligne_commande lc
       join public.produit p on p.id = lc.produit_id
       where lc.commande_id = v_paiement.commande_id
+      order by lc.produit_id
       for update of p
     loop
       if v_ligne.stock < v_ligne.quantite then
@@ -428,8 +450,16 @@ group by c.id;
 
 -- Profil public : seulement le prénom et le nom (planning, auteurs, responsables…).
 -- L'email et le téléphone restent visibles uniquement par le membre lui-même et les administrateurs.
-create view public.v_profil_public as
-select id, prenom, nom from public.profil;
+-- La fonction lit tous les profils (SECURITY DEFINER) mais ne renvoie que ces trois colonnes ;
+-- la vue reste en security_invoker.
+create function public.profils_publics()
+returns table (id uuid, prenom text, nom text)
+language sql stable security definer set search_path = '' as $$
+  select p.id, p.prenom, p.nom from public.profil p;
+$$;
+
+create view public.v_profil_public with (security_invoker = true) as
+select id, prenom, nom from public.profils_publics();
 
 -- -----------------------------------------------------------------------------
 -- 5. Droits d'exécution : réservés aux utilisateurs connectés
@@ -446,6 +476,7 @@ grant execute on function
   public.est_organisateur(uuid),
   public.genre_courant(),
   public.livre_nb_disponibles(uuid),
+  public.profils_publics(),
   public.passer_commande(jsonb),
   public.confirmer_paiement(uuid),
   public.rejeter_paiement(uuid),
