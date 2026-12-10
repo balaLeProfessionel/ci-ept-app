@@ -1,0 +1,19 @@
+{
+  "name": "ci-ept-backend",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Backend CI-EPT : base Supabase (migrations, règles d'accès, stockage, tests SQL, Edge Functions)",
+  "scripts": {
+    "db:start": "supabase start",
+    "db:stop": "supabase stop",
+    "db:reset": "supabase db reset",
+    "db:diff": "supabase db diff -f",
+    "db:push": "supabase db push",
+    "test": "supabase test db",
+    "lint": "supabase db lint --level warning",
+    "types": "supabase gen types typescript --local > ../frontend/src/types/database.ts"
+  },
+  "devDependencies": {
+    "supabase": "^2.116.0"
+  }
+}

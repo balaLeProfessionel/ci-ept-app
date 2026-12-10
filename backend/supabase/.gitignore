@@ -1,0 +1,4 @@
+# Fichiers locaux du CLI Supabase
+.branches
+.temp
+.env
