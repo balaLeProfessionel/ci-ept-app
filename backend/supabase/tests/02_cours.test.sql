@@ -19,7 +19,7 @@ values ('c0000000-0000-0000-0000-00000000000a', 'Résumé', 'c0000000-0000-0000-
 
 set local role authenticated;
 set local request.jwt.claim.sub = '33333333-3333-3333-3333-333333333333';
-select is((select count(*)::int from public.cours), 1, 'un frère ne voit pas le cours réservé aux sœurs');
+select is((select count(*)::int from public.cours where id in ('c0000000-0000-0000-0000-00000000000f', 'c0000000-0000-0000-0000-00000000000a')), 1, 'un frère ne voit pas le cours réservé aux sœurs');
 select throws_ok(
   $$insert into public.inscription_cours (profil_id, cours_id) values ('33333333-3333-3333-3333-333333333333', 'c0000000-0000-0000-0000-00000000000f')$$,
   'P0001', 'Ce cours est réservé aux femmes uniquement.', 'un frère ne peut pas s''inscrire au cours des sœurs');

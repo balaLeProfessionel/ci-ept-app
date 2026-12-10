@@ -42,9 +42,9 @@ select is(
   'le renouvellement ajoute un mois');
 
 set local request.jwt.claim.sub = '44444444-4444-4444-4444-444444444444';
-select is((select nb_disponibles from public.v_livre_disponibilite), 0, 'le livre emprunté n''est plus disponible');
+select is((select nb_disponibles from public.v_livre_disponibilite where id = 'b0000000-0000-0000-0000-000000000001'), 0, 'le livre emprunté n''est plus disponible');
 select public.enregistrer_retour(id) from public.emprunt where profil_id = '33333333-3333-3333-3333-333333333333';
-select is((select nb_disponibles from public.v_livre_disponibilite), 1, 'le livre rendu redevient disponible');
+select is((select nb_disponibles from public.v_livre_disponibilite where id = 'b0000000-0000-0000-0000-000000000001'), 1, 'le livre rendu redevient disponible');
 reset role;
 
 select * from finish();

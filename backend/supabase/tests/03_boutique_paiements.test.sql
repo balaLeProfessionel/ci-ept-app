@@ -55,7 +55,7 @@ select lives_ok($$select public.confirmer_paiement(id) from public.paiement wher
 select throws_ok(
   $$select public.confirmer_paiement(id) from public.paiement where reference_transaction = 'C2'$$,
   'P0001', 'Stock insuffisant pour « T-shirt » (0 en stock, 1 demandé(s)).', 'la seconde commande est refusée faute de stock');
-select is((select stock from public.produit), 0, 'le stock est décrémenté à la confirmation');
+select is((select stock from public.produit where id = 'd0000000-0000-0000-0000-000000000001'), 0, 'le stock est décrémenté à la confirmation');
 select throws_ok(
   $$select public.marquer_commande_retiree(commande_id) from public.paiement where reference_transaction = 'C1'$$,
   'P0001', 'Seule une commande prête peut être marquée retirée.', 'une commande doit être prête avant d''être retirée');

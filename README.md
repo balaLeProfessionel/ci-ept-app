@@ -75,6 +75,17 @@ La première fois, Docker télécharge les images (quelques minutes). La command
 | `npm run db:diff -- nom_du_changement` | Créer une migration à partir des changements locaux |
 | `npm run db:push` | Envoyer les migrations sur le projet Supabase en ligne |
 
+**Données de démonstration** : en local, `db:start` et `db:reset` chargent `backend/supabase/seed.sql` (cours, séances, boutique, bibliothèque, paiements…). Ces données ne sont jamais envoyées en ligne par `db:push`. Comptes disponibles, tous avec le mot de passe `CiEpt-local-2026` :
+
+| Email | Rôle |
+|---|---|
+| `amir@ci-ept.test` | Amir (administrateur) |
+| `finance@ci-ept.test` | Président de la commission Finance |
+| `formation@ci-ept.test` | Présidente de la commission Formation |
+| `mosquee@ci-ept.test` | Président de la commission Mosquée |
+| `membre@ci-ept.test` | Membre (inscrit aux cours, commande en cours) |
+| `membre2@ci-ept.test` | Membre (sœur, sans classe renseignée) |
+
 ### 3. Configurer et lancer le frontend
 
 ```bash
