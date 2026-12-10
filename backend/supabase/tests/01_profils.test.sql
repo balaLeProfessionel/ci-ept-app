@@ -11,13 +11,13 @@ update public.profil set role = 'AMIR' where id = '11111111-1111-1111-1111-11111
 select is((select count(*)::int from public.profil), 2, 'un profil est créé à chaque inscription');
 select is((select classe from public.profil where id = '33333333-3333-3333-3333-333333333333'), 'DIC1', 'la classe est enregistrée');
 select throws_ok(
-  $$insert into auth.users (email, raw_user_meta_data) values ('a@test.sn', '{"prenom":"A","nom":"B"}')$$,
+  $$insert into auth.users (id, email, raw_user_meta_data) values (gen_random_uuid(), 'a@test.sn', '{"prenom":"A","nom":"B"}')$$,
   'P0001', 'Le genre est obligatoire (HOMME ou FEMME).', 'inscription refusée sans genre');
 select throws_ok(
-  $$insert into auth.users (email, raw_user_meta_data) values ('b@test.sn', '{"prenom":"A","nom":"B","genre":"homme"}')$$,
+  $$insert into auth.users (id, email, raw_user_meta_data) values (gen_random_uuid(), 'b@test.sn', '{"prenom":"A","nom":"B","genre":"homme"}')$$,
   'P0001', 'Le genre est obligatoire (HOMME ou FEMME).', 'inscription refusée avec un genre mal écrit');
 select throws_ok(
-  $$insert into auth.users (email, raw_user_meta_data) values ('c@test.sn', '{"prenom":"A","genre":"HOMME"}')$$,
+  $$insert into auth.users (id, email, raw_user_meta_data) values (gen_random_uuid(), 'c@test.sn', '{"prenom":"A","genre":"HOMME"}')$$,
   'P0001', 'Le prénom et le nom sont obligatoires.', 'inscription refusée sans nom');
 
 set local role authenticated;
