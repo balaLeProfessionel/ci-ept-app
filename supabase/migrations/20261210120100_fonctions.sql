@@ -1,5 +1,5 @@
 -- =============================================================================
--- CI-EPT — Migration 2/4 : fonctions, triggers et vues
+-- CI-EPT — Migration 2/5 : fonctions, triggers et vues
 -- Référence : docs/modele-relationnel.md (§6 et §7)
 --
 -- Toutes les fonctions SECURITY DEFINER fixent search_path = '' et qualifient
@@ -59,6 +59,16 @@ returns boolean language sql stable security definer set search_path = '' as $$
   );
 $$;
 
+-- Inscrit au cours auquel appartient la séance
+create function public.est_inscrit_seance(p_seance_id uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.seance s
+    join public.inscription_cours i on i.cours_id = s.cours_id
+    where s.id = p_seance_id and i.profil_id = auth.uid()
+  );
+$$;
+
 -- Organisateur d'un événement : président de la commission organisatrice ou admin global
 create function public.est_organisateur(p_evenement_id uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
@@ -103,14 +113,15 @@ begin
     raise exception 'Le genre est obligatoire (HOMME ou FEMME).';
   end if;
 
-  insert into public.profil (id, email, prenom, nom, telephone, genre)
+  insert into public.profil (id, email, prenom, nom, telephone, genre, classe)
   values (
     new.id,
     new.email,
     new.raw_user_meta_data ->> 'prenom',
     new.raw_user_meta_data ->> 'nom',
     new.raw_user_meta_data ->> 'telephone',
-    (new.raw_user_meta_data ->> 'genre')::public.genre
+    (new.raw_user_meta_data ->> 'genre')::public.genre,
+    nullif(trim(new.raw_user_meta_data ->> 'classe'), '')
   );
   return new;
 end;
@@ -359,6 +370,35 @@ begin
 end;
 $$;
 
+-- 3.4 bis Suivi du retrait au local (président Finance) : VALIDEE → PRETE → RETIREE
+create function public.marquer_commande_prete(p_commande_id uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.peut_gerer('FINANCE') then
+    raise exception 'Action réservée au président de la commission Finance.';
+  end if;
+  update public.commande set statut = 'PRETE'
+  where id = p_commande_id and statut = 'VALIDEE';
+  if not found then
+    raise exception 'Seule une commande payée (validée) peut être marquée prête.';
+  end if;
+end;
+$$;
+
+create function public.marquer_commande_retiree(p_commande_id uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.peut_gerer('FINANCE') then
+    raise exception 'Action réservée au président de la commission Finance.';
+  end if;
+  update public.commande set statut = 'RETIREE'
+  where id = p_commande_id and statut = 'PRETE';
+  if not found then
+    raise exception 'Seule une commande prête peut être marquée retirée.';
+  end if;
+end;
+$$;
+
 -- 3.5 Valider un emprunt (président Mosquée) : durée d'un mois
 create function public.valider_emprunt(p_emprunt_id uuid)
 returns void language plpgsql security definer set search_path = '' as $$
@@ -448,6 +488,18 @@ from public.commande c
 left join public.ligne_commande lc on lc.commande_id = c.id
 group by c.id;
 
+-- Progression du membre connecté dans chaque cours (séances visibles = cours où il est inscrit)
+create view public.v_progression_cours with (security_invoker = true) as
+select
+  s.cours_id,
+  count(*)::integer                                    as nb_seances,
+  count(ss.ecoutee_le)::integer                        as nb_ecoutees,
+  count(s.quiz_url)::integer                           as nb_quiz,
+  count(*) filter (where ss.quiz_reussi)::integer      as nb_quiz_reussis
+from public.seance s
+left join public.suivi_seance ss on ss.seance_id = s.id and ss.profil_id = auth.uid()
+group by s.cours_id;
+
 -- Profil public : seulement le prénom et le nom (planning, auteurs, responsables…).
 -- L'email et le téléphone restent visibles uniquement par le membre lui-même et les administrateurs.
 -- La fonction lit tous les profils (SECURITY DEFINER) mais ne renvoie que ces trois colonnes ;
@@ -473,6 +525,7 @@ grant execute on function
   public.est_admin(),
   public.peut_gerer(public.code_commission),
   public.est_inscrit(uuid),
+  public.est_inscrit_seance(uuid),
   public.est_organisateur(uuid),
   public.genre_courant(),
   public.livre_nb_disponibles(uuid),
@@ -481,6 +534,8 @@ grant execute on function
   public.confirmer_paiement(uuid),
   public.rejeter_paiement(uuid),
   public.annuler_commande(uuid),
+  public.marquer_commande_prete(uuid),
+  public.marquer_commande_retiree(uuid),
   public.valider_emprunt(uuid),
   public.refuser_emprunt(uuid),
   public.renouveler_emprunt(uuid),

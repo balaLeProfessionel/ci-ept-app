@@ -1,7 +1,7 @@
 # Modèle relationnel (MLD) – Application CI-EPT
 
 > Traduction du diagramme de classes (`diagramme-classes.drawio`) et de la spécification (`specification-diagramme-classes.md`) en tables PostgreSQL (Supabase).
-> Sert de base directe à la première migration dans `supabase/migrations/`.
+> Mis en œuvre par les migrations de `supabase/migrations/` (26 tables).
 
 ## 1. Conventions
 
@@ -20,7 +20,7 @@
 Clé primaire en **gras**, clé étrangère précédée de `#`.
 
 ```
-PROFIL               (**id**, prenom, nom, email, telephone, genre, role, date_inscription)
+PROFIL               (**id**, prenom, nom, email, telephone, genre, classe, role, date_inscription)
 COMMISSION           (**id**, code, nom, description, #president_id)
 ADHESION             (**#profil_id, #commission_id**, date_adhesion)
 
@@ -29,6 +29,8 @@ COURS                (**id**, #commission_id, titre, description, categorie, for
 SEANCE               (**id**, #cours_id, titre, date, statut, enregistrement_url, quiz_url)
 INSCRIPTION_COURS    (**#profil_id, #cours_id**, date_inscription)
 ANNONCE_COURS        (**id**, #cours_id, #auteur_id, message, type, date_publication)
+SUPPORT_COURS        (**id**, #cours_id, titre, description, fichier, taille_ko)
+SUIVI_SEANCE         (**#profil_id, #seance_id**, ecoutee_le, quiz_reussi)
 
 EVENEMENT            (**id**, #commission_id, titre, categorie, date_debut, date_fin,
                       lieu, theme, description)
@@ -38,8 +40,11 @@ LIVRE                (**id**, titre, auteur, categorie, stock_total)
 EMPRUNT              (**id**, #livre_id, #profil_id, date_demande, date_emprunt,
                       date_retour_prevue, date_retour_effective, statut, #valide_par)
 
-CONTENU_MEDIATHEQUE  (**id**, #ajoute_par, titre, type, description, auteur, image, lien)
-PUBLICATION          (**id**, #auteur_id, #commission_id, titre, contenu, image,
+DOSSIER              (**id**, titre, description, couverture, #cree_par)
+PHOTO                (**id**, #dossier_id, image, legende, #ajoute_par)
+CONTENU_MEDIATHEQUE  (**id**, #ajoute_par, #dossier_id, titre, type, categorie, description,
+                      auteur, image, lien)
+PUBLICATION          (**id**, #auteur_id, #commission_id, #dossier_id, titre, contenu, image,
                       lien_video, date_publication)
 
 PRODUIT              (**id**, nom, description, categorie, prix, stock, image, actif)
@@ -53,7 +58,7 @@ TACHE                (**id**, nom, type, heure_debut, #responsable_id)
 AFFECTATION          (**id**, #tache_id, #profil_id, jour, priere)
 
 ABONNEMENT_PUSH      (**id**, #profil_id, endpoint, cle_p256dh, cle_auth)
-PARAMETRE            (**cle**, valeur)
+PARAMETRE            (**cle**, valeur, gere_par)
 ```
 
 ---
@@ -65,8 +70,8 @@ PARAMETRE            (**cle**, valeur)
 | Classe | Une table |
 | Association 1 — 0..\* | Clé étrangère côté « plusieurs » (ex. `cours.commission_id`) |
 | Association 0..1 — 0..\* | Clé étrangère **nullable** côté « plusieurs » (ex. `commission.president_id`) |
-| Classes d'association `Adhesion`, `InscriptionCours`, `Participation` | Tables de liaison à **clé primaire composée** (un membre ne s'inscrit qu'une fois) |
-| Composition (`Cours ◆ Seance`, `Cours ◆ AnnonceCours`, `Commande ◆ LigneCommande`) | Clé étrangère `NOT NULL` avec `ON DELETE CASCADE` |
+| Classes d'association `Adhesion`, `InscriptionCours`, `Participation`, `SuiviSeance` | Tables de liaison à **clé primaire composée** (un membre ne s'inscrit qu'une fois) |
+| Composition (`Cours ◆ Seance`, `Cours ◆ AnnonceCours`, `Cours ◆ SupportCours`, `Dossier ◆ Photo`, `Commande ◆ LigneCommande`) | Clé étrangère `NOT NULL` avec `ON DELETE CASCADE` |
 | Attribut de type `Profil` (`valide_par`, `responsable`) | Clé étrangère nullable vers `profil` |
 | Énumération | Type `enum` PostgreSQL (§5) |
 | `Profil` lié à Supabase Auth | `profil.id` = `auth.users.id` (relation 1–1) |
@@ -88,6 +93,7 @@ PARAMETRE            (**cle**, valeur)
 | email | text | NOT NULL, UNIQUE |
 | telephone | text | |
 | genre | genre | NOT NULL |
+| classe | text | nullable (ex. « DIC1 Génie informatique ») |
 | role | role | NOT NULL DEFAULT `'MEMBRE'` |
 | date_inscription | timestamptz | NOT NULL DEFAULT now() |
 
@@ -157,6 +163,26 @@ PARAMETRE            (**cle**, valeur)
 | type | type_annonce | NOT NULL DEFAULT `'INFO'` |
 | date_publication | timestamptz | NOT NULL DEFAULT now() |
 
+**support_cours**
+
+| Colonne | Type | Contraintes |
+|---|---|---|
+| id | uuid | **PK** |
+| cours_id | uuid | NOT NULL, FK → `cours(id)` ON DELETE CASCADE |
+| titre | text | NOT NULL |
+| description | text | |
+| fichier | text | NOT NULL (chemin `<cours_id>/<fichier>` dans l'espace `supports-cours`) |
+| taille_ko | integer | CHECK (`taille_ko >= 0`) |
+
+**suivi_seance**
+
+| Colonne | Type | Contraintes |
+|---|---|---|
+| profil_id | uuid | **PK**, FK → `profil(id)` ON DELETE CASCADE |
+| seance_id | uuid | **PK**, FK → `seance(id)` ON DELETE CASCADE |
+| ecoutee_le | timestamptz | nullable |
+| quiz_reussi | boolean | NOT NULL DEFAULT false |
+
 ### 4.3 Événements
 
 **evenement**
@@ -209,7 +235,27 @@ PARAMETRE            (**cle**, valeur)
 
 CHECK : si `statut = 'EN_COURS'` ou `'RENDU'`, alors `date_emprunt` et `date_retour_prevue` sont renseignées ; si `statut = 'RENDU'`, alors `date_retour_effective` est renseignée.
 
-### 4.5 Médiathèque et publications
+### 4.5 Archives, médiathèque et publications
+
+**dossier**
+
+| Colonne | Type | Contraintes |
+|---|---|---|
+| id | uuid | **PK** |
+| titre | text | NOT NULL |
+| description | text | |
+| couverture | text | |
+| cree_par | uuid | FK → `profil(id)` ON DELETE SET NULL, nullable |
+
+**photo**
+
+| Colonne | Type | Contraintes |
+|---|---|---|
+| id | uuid | **PK** |
+| dossier_id | uuid | NOT NULL, FK → `dossier(id)` ON DELETE CASCADE |
+| image | text | NOT NULL |
+| legende | text | |
+| ajoute_par | uuid | FK → `profil(id)` ON DELETE SET NULL, nullable |
 
 **contenu_mediatheque**
 
@@ -218,9 +264,11 @@ CHECK : si `statut = 'EN_COURS'` ou `'RENDU'`, alors `date_emprunt` et `date_ret
 | id | uuid | **PK** |
 | ajoute_par | uuid | NOT NULL, FK → `profil(id)` |
 | titre | text | NOT NULL |
-| type | type_media | NOT NULL |
+| type | type_media | NOT NULL (format) |
+| categorie | categorie_media | NOT NULL DEFAULT `'AUTRE'` |
+| dossier_id | uuid | FK → `dossier(id)` ON DELETE SET NULL, nullable |
 | description | text | |
-| auteur | text | |
+| auteur | text | (intervenant) |
 | image | text | |
 | lien | text | NOT NULL |
 
@@ -231,6 +279,7 @@ CHECK : si `statut = 'EN_COURS'` ou `'RENDU'`, alors `date_emprunt` et `date_ret
 | id | uuid | **PK** |
 | auteur_id | uuid | NOT NULL, FK → `profil(id)` |
 | commission_id | uuid | FK → `commission(id)`, nullable (vide = publication du bureau) |
+| dossier_id | uuid | FK → `dossier(id)` ON DELETE SET NULL, nullable |
 | titre | text | NOT NULL |
 | contenu | text | NOT NULL |
 | image | text | |
@@ -339,8 +388,16 @@ UNIQUE NULLS NOT DISTINCT (`tache_id`, `profil_id`, `jour`, `priere`) : un membr
 |---|---|---|
 | cle | text | **PK** |
 | valeur | text | NOT NULL |
+| gere_par | code_commission | NOT NULL (commission autorisée à le modifier) |
 
-Valeurs initiales : `MONTANT_COTISATION = 1000.00`, `RAPPEL_JOUR = 5`, `RAPPEL_MESSAGE = (texte)`, `RAPPEL_ACTIF = true`.
+Valeurs initiales : `MONTANT_COTISATION = 1000.00`, `RAPPEL_JOUR = 5`, `RAPPEL_MESSAGE = (texte)`, `RAPPEL_ACTIF = true` (gérés par `FINANCE`) ; `HORAIRES_PRIERE_IMAGE = ''` (géré par `MOSQUEE`).
+
+### 4.9 Fichiers (Supabase Storage)
+
+| Espace | Accès | Contenu |
+|---|---|---|
+| `images` | lecture publique ; ajout par les administrateurs | photos des produits, photos d'archives, couvertures, affiche des horaires de prière |
+| `supports-cours` | privé : inscrits du cours (lecture), Formation (gestion) | PDF des cours, rangés par `<cours_id>/` |
 
 ---
 
@@ -356,7 +413,8 @@ Valeurs initiales : `MONTANT_COTISATION = 1000.00`, `RAPPEL_JOUR = 5`, `RAPPEL_M
 | `type_annonce` | `INFO`, `RAPPEL`, `REPORT`, `ANNULATION` |
 | `statut_emprunt` | `DEMANDE`, `EN_COURS`, `RENDU`, `REFUSE` |
 | `type_media` | `LIVRE_NUMERIQUE`, `AUDIO`, `VIDEO`, `DOCUMENT` |
-| `statut_commande` | `EN_ATTENTE`, `VALIDEE`, `ANNULEE` |
+| `categorie_media` | `CONFERENCE`, `BAYAAN`, `KHOUTBA`, `RECITATION`, `AUTRE` |
+| `statut_commande` | `EN_ATTENTE`, `VALIDEE`, `PRETE`, `RETIREE`, `ANNULEE` |
 | `type_paiement` | `COTISATION`, `DON`, `COMMANDE` |
 | `moyen_paiement` | `WAVE`, `ORANGE_MONEY` |
 | `statut_paiement` | `EN_ATTENTE`, `CONFIRME`, `REJETE` |
@@ -366,7 +424,7 @@ Valeurs initiales : `MONTANT_COTISATION = 1000.00`, `RAPPEL_JOUR = 5`, `RAPPEL_M
 | `categorie_cours` | `TAJWID`, `TAFSIR`, `FIQH`, `AQIDA`, `HADITH`, `SIRA`, `LANGUE_ARABE`, `AUTRE` |
 | `categorie_evenement` | `CONFERENCE`, `SEMINAIRE`, `RAMADAN`, `SORTIE`, `SOCIAL`, `AUTRE` |
 | `categorie_livre` | `CORAN_TAFSIR`, `HADITH`, `FIQH`, `AQIDA`, `SIRA_HISTOIRE`, `SPIRITUALITE`, `LANGUE_ARABE`, `AUTRE` |
-| `categorie_produit` | `VETEMENT`, `ACCESSOIRE`, `EVENEMENT`, `AUTRE` |
+| `categorie_produit` | `VETEMENT`, `CONSOMMABLE`, `ACCESSOIRE`, `EVENEMENT`, `AUTRE` |
 
 ---
 
@@ -376,6 +434,8 @@ Valeurs initiales : `MONTANT_COTISATION = 1000.00`, `RAPPEL_JOUR = 5`, `RAPPEL_M
 |---|---|
 | `v_livre_disponibilite` | `livre.*` + `nb_disponibles = stock_total − (nombre d'emprunts EN_COURS du livre)` |
 | `v_commande_total` | `commande.*` + `total = Σ (quantite × prix_unitaire)` des lignes |
+| `v_progression_cours` | pour le membre connecté et chaque cours : `nb_seances`, `nb_ecoutees`, `nb_quiz`, `nb_quiz_reussis` |
+| `v_profil_public` | `id`, `prenom`, `nom` de tous les membres (sans email ni téléphone) |
 
 ---
 
@@ -389,9 +449,11 @@ Valeurs initiales : `MONTANT_COTISATION = 1000.00`, `RAPPEL_JOUR = 5`, `RAPPEL_M
 | Renouvellement d'un emprunt | `date_retour_prevue` repoussée d'un mois (seulement si `EN_COURS`) |
 | Prix copié dans la ligne de commande | `prix_unitaire` rempli avec `produit.prix` à l'insertion |
 | Validation d'une commande | Passage à `VALIDEE` : décrémente `produit.stock` de chaque ligne, refus si le stock est insuffisant |
+| Retrait d'une commande | `VALIDEE` → `PRETE` → `RETIREE`, par le président Finance |
+| Progression | Un membre ne coche que les séances des cours où il est inscrit |
 | Montant d'une cotisation | `montant` doit valoir `parametre.MONTANT_COTISATION` |
 | Montant d'un paiement de commande | `montant` doit valoir le total de la commande |
 | Notification aux inscrits | Trigger sur `annonce_cours` qui déclenche l'envoi Web Push (Edge Function) |
 | Rappel mensuel de cotisation | Tâche `pg_cron` quotidienne : si `RAPPEL_ACTIF` et que le jour du mois vaut `RAPPEL_JOUR`, envoi à tous les abonnements |
 
-Les règles d'accès (qui peut lire et écrire quoi) sont définies par des **politiques RLS** sur chaque table, conformément au tableau des permissions de la spécification (§2) ; elles seront écrites dans la migration.
+Les règles d'accès (qui peut lire et écrire quoi) sont définies par des **politiques RLS** sur chaque table, conformément au tableau des permissions de la spécification (§2), dans `20261210120200_securite.sql` ; celles des fichiers sont dans `20261210120400_stockage.sql`.

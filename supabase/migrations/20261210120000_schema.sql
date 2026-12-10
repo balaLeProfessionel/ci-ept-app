@@ -1,5 +1,5 @@
 -- =============================================================================
--- CI-EPT — Migration 1/4 : schéma (types, tables, contraintes, index, vues)
+-- CI-EPT — Migration 1/5 : schéma (types, tables, contraintes, index, vues)
 -- Référence : docs/modele-relationnel.md
 -- =============================================================================
 
@@ -16,7 +16,9 @@ create type public.statut_seance as enum ('PREVUE', 'REPORTEE', 'ANNULEE', 'TERM
 create type public.type_annonce as enum ('INFO', 'RAPPEL', 'REPORT', 'ANNULATION');
 create type public.statut_emprunt as enum ('DEMANDE', 'EN_COURS', 'RENDU', 'REFUSE');
 create type public.type_media as enum ('LIVRE_NUMERIQUE', 'AUDIO', 'VIDEO', 'DOCUMENT');
-create type public.statut_commande as enum ('EN_ATTENTE', 'VALIDEE', 'ANNULEE');
+create type public.categorie_media as enum ('CONFERENCE', 'BAYAAN', 'KHOUTBA', 'RECITATION', 'AUTRE');
+-- EN_ATTENTE → VALIDEE (paiement confirmé) → PRETE (au local) → RETIREE ; ANNULEE
+create type public.statut_commande as enum ('EN_ATTENTE', 'VALIDEE', 'PRETE', 'RETIREE', 'ANNULEE');
 create type public.type_paiement as enum ('COTISATION', 'DON', 'COMMANDE');
 create type public.moyen_paiement as enum ('WAVE', 'ORANGE_MONEY');
 create type public.statut_paiement as enum ('EN_ATTENTE', 'CONFIRME', 'REJETE');
@@ -32,7 +34,7 @@ create type public.categorie_evenement as enum (
 create type public.categorie_livre as enum (
   'CORAN_TAFSIR', 'HADITH', 'FIQH', 'AQIDA', 'SIRA_HISTOIRE', 'SPIRITUALITE', 'LANGUE_ARABE', 'AUTRE'
 );
-create type public.categorie_produit as enum ('VETEMENT', 'ACCESSOIRE', 'EVENEMENT', 'AUTRE');
+create type public.categorie_produit as enum ('VETEMENT', 'CONSOMMABLE', 'ACCESSOIRE', 'EVENEMENT', 'AUTRE');
 
 -- -----------------------------------------------------------------------------
 -- 2. Utilisateurs et commissions
@@ -44,6 +46,7 @@ create table public.profil (
   email            text not null unique,
   telephone        text,
   genre            public.genre not null,
+  classe           text,                    -- facultatif, ex. « DIC1 Génie informatique »
   role             public.role not null default 'MEMBRE',
   date_inscription timestamptz not null default now(),
   created_at       timestamptz not null default now()
@@ -112,6 +115,27 @@ create table public.annonce_cours (
   created_at       timestamptz not null default now()
 );
 
+-- Supports de cours (PDF…) ; le fichier est dans l'espace de stockage « supports-cours »
+create table public.support_cours (
+  id          uuid primary key default gen_random_uuid(),
+  cours_id    uuid not null references public.cours (id) on delete cascade,
+  titre       text not null,
+  description text,
+  fichier     text not null,              -- chemin dans le stockage : <cours_id>/<nom du fichier>
+  taille_ko   integer check (taille_ko >= 0),
+  created_at  timestamptz not null default now()
+);
+
+-- Progression : le membre coche lui-même « écoutée » et « quiz réussi » (quiz = lien externe)
+create table public.suivi_seance (
+  profil_id   uuid not null references public.profil (id) on delete cascade,
+  seance_id   uuid not null references public.seance (id) on delete cascade,
+  ecoutee_le  timestamptz,
+  quiz_reussi boolean not null default false,
+  created_at  timestamptz not null default now(),
+  primary key (profil_id, seance_id)
+);
+
 -- -----------------------------------------------------------------------------
 -- 4. Événements
 -- -----------------------------------------------------------------------------
@@ -167,13 +191,34 @@ create table public.emprunt (
 );
 
 -- -----------------------------------------------------------------------------
--- 6. Médiathèque et publications
+-- 6. Archives, médiathèque et publications
 -- -----------------------------------------------------------------------------
+-- Dossier d'archives (ex. « Ramadan 2026 ») : regroupe photos, publications et médias
+create table public.dossier (
+  id          uuid primary key default gen_random_uuid(),
+  titre       text not null,
+  description text,
+  couverture  text,
+  cree_par    uuid references public.profil (id) on delete set null,
+  created_at  timestamptz not null default now()
+);
+
+create table public.photo (
+  id         uuid primary key default gen_random_uuid(),
+  dossier_id uuid not null references public.dossier (id) on delete cascade,
+  image      text not null,
+  legende    text,
+  ajoute_par uuid references public.profil (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
 create table public.contenu_mediatheque (
   id          uuid primary key default gen_random_uuid(),
   ajoute_par  uuid not null references public.profil (id),
   titre       text not null,
-  type        public.type_media not null,
+  type        public.type_media not null,          -- format
+  categorie   public.categorie_media not null default 'AUTRE',
+  dossier_id  uuid references public.dossier (id) on delete set null,
   description text,
   auteur      text,
   image       text,
@@ -185,6 +230,7 @@ create table public.publication (
   id               uuid primary key default gen_random_uuid(),
   auteur_id        uuid not null references public.profil (id),
   commission_id    uuid references public.commission (id),   -- vide = publication du bureau
+  dossier_id       uuid references public.dossier (id) on delete set null,
   titre            text not null,
   contenu          text not null,
   image            text,
@@ -290,9 +336,11 @@ create table public.abonnement_push (
   created_at timestamptz not null default now()
 );
 
+-- Réglages modifiables sans toucher au code ; chacun est géré par une commission
 create table public.parametre (
   cle        text primary key,
   valeur     text not null,
+  gere_par   public.code_commission not null,
   created_at timestamptz not null default now()
 );
 
@@ -311,8 +359,15 @@ create index on public.participation (evenement_id);
 create index on public.emprunt (livre_id);
 create index on public.emprunt (profil_id);
 create index on public.emprunt (valide_par);
+create index on public.support_cours (cours_id);
+create index on public.suivi_seance (seance_id);
+create index on public.dossier (cree_par);
+create index on public.photo (dossier_id);
+create index on public.photo (ajoute_par);
 create index on public.contenu_mediatheque (ajoute_par);
+create index on public.contenu_mediatheque (dossier_id);
 create index on public.publication (auteur_id);
+create index on public.publication (dossier_id);
 create index on public.publication (commission_id);
 create index on public.commande (profil_id);
 create index on public.ligne_commande (produit_id);

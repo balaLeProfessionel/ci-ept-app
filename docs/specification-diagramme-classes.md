@@ -5,7 +5,7 @@
 
 ## 1. Objectif général
 
-L'application doit centraliser et digitaliser les activités du Comité Islamique de l'École Polytechnique de Thiès (CI-EPT) : commissions, cours, événements, bibliothèque physique, médiathèque numérique, publications, boutique, cotisations, dons et planning de la mosquée.
+L'application doit centraliser et digitaliser les activités du Comité Islamique de l'École Polytechnique de Thiès (CI-EPT) : commissions, cours, événements, bibliothèque physique, médiathèque numérique, publications, archives, boutique, cotisations, dons et planning de la mosquée.
 
 Le système conserve les informations des membres, leurs adhésions aux commissions, leurs inscriptions aux cours, leurs participations aux événements, leurs emprunts, leurs commandes et leurs paiements.
 
@@ -31,7 +31,8 @@ Le système conserve les informations des membres, leurs adhésions aux commissi
 * `nom : String`
 * `email : String` — repris du compte d'authentification.
 * `telephone : String`
-* `genre : Enum_genre`
+* `genre : Enum_genre` — **obligatoire** (Homme ou Femme) : il conditionne l'accès aux cours réservés.
+* `classe : String [0..1]` — facultatif, ex. « DIC1 Génie informatique ».
 * `role : Enum_role` — rôle global (par défaut `MEMBRE`).
 * `date_inscription : DateTime`
 
@@ -62,10 +63,10 @@ Sont **administrateurs** : l'Amir, le Secrétaire général et les présidents d
 | Acteur | Droits |
 |---|---|
 | Amir, Secrétaire général | Tous les droits sur toute l'application. |
-| Président Formation | Cours, séances, enregistrements, annonces de cours. |
-| Président Finance | Validation des paiements (cotisations, dons) et des commandes de la boutique ; gestion des produits ; réglages du rappel de cotisation. |
-| Président Mosquée | Planning (tâches et affectations : adhan, imamat, Ramadan) ; bibliothèque physique (livres, validation des emprunts). |
-| Autres présidents | Contenus de leur propre commission (événements, publications, médiathèque). |
+| Président Formation | Cours, séances, enregistrements, supports de cours, annonces de cours. |
+| Président Finance | Validation des paiements (cotisations, dons) et des commandes de la boutique, suivi du retrait ; gestion des produits ; réglages du rappel de cotisation. |
+| Président Mosquée | Planning (tâches et affectations : adhan, imamat, Ramadan) ; bibliothèque physique (livres, validation des emprunts) ; affiche des horaires de prière. |
+| Autres présidents | Contenus de leur propre commission (événements, publications, médiathèque) ; archives (dossiers et photos). |
 | Membre | Consulter, s'inscrire, payer, commander, demander un emprunt. |
 
 Un président n'a de droits d'écriture que sur la section de **sa** commission. Les commissions sont identifiées par leur `code` (voir §3), et non par leur nom.
@@ -153,6 +154,38 @@ Inscription libre et immédiate. Un membre ne peut s'inscrire qu'une fois à un 
 * Mettre en ligne l'enregistrement audio après la séance.
 * Réécouter l'enregistrement, accéder au quiz.
 
+### Classe SupportCours
+
+Document d'un cours (PDF) : mushaf, fiche de révision… Le fichier est rangé dans l'espace de stockage privé `supports-cours`.
+
+**Attributs**
+
+* `titre : String`
+* `description : String`
+* `fichier : String` — emplacement du fichier.
+* `taille_ko : Integer`
+
+**Fonctionnalités**
+
+* Ajouter / modifier / supprimer un support (président Formation).
+* Consulter et télécharger les supports (inscrits du cours).
+
+### Classe SuiviSeance
+
+Progression d'un membre dans un cours. Les quiz restent des **liens externes** (`quiz_url`) : c'est le membre qui coche lui-même.
+
+**Attributs**
+
+* `ecoutee_le : DateTime [0..1]` — le membre a écouté la séance.
+* `quiz_reussi : Boolean` — le membre a réussi le quiz.
+
+**Fonctionnalités**
+
+* Marquer une séance comme écoutée, marquer le quiz comme réussi.
+* Voir sa progression : séances écoutées (ex. 6 / 12) et quiz réussis (ex. 2 / 5).
+
+Un membre ne suit que les séances des cours où il est inscrit ; il ne voit que sa propre progression.
+
 ### Classe AnnonceCours
 
 Informations ponctuelles sur un cours : report, rappel (« cours aujourd'hui »), annulation, information.
@@ -173,12 +206,14 @@ Informations ponctuelles sur un cours : report, rappel (« cours aujourd'hui »)
 * **Profil 1 — 0..\* InscriptionCours 0..\* — 1 Cours**
 * **Cours 1 ◆— 0..\* Seance** (composition : une séance n'existe pas sans son cours).
 * **Cours 1 ◆— 0..\* AnnonceCours** (composition).
+* **Cours 1 ◆— 0..\* SupportCours** (composition).
+* **Profil 1 — 0..\* SuiviSeance 0..\* — 1 Seance** : un suivi par membre et par séance.
 * **Profil 1 — publie — 0..\* AnnonceCours** (auteur).
 * **Commission 1 — organise — 0..\* Cours**.
 
 ### Règle d'accès
 
-Les **enregistrements audio** et les **annonces** d'un cours ne sont visibles que par les **inscrits** de ce cours (et par les administrateurs qui le gèrent).
+Les **séances** (enregistrements audio, quiz), les **supports** et les **annonces** d'un cours ne sont visibles que par les **inscrits** de ce cours (et par les administrateurs qui le gèrent).
 
 ---
 
@@ -275,22 +310,24 @@ Contient notamment les **livres numériques**, ainsi que les audios, vidéos et 
 **Attributs**
 
 * `titre : String`
-* `type : Enum_type_media`
+* `type : Enum_type_media` — le **format** (audio, vidéo…).
+* `categorie : Enum_categorie_media` — le **genre** de contenu (conférence, bayaan, khoutba, récitation).
 * `description : String`
-* `auteur : String`
+* `auteur : String` — l'intervenant.
 * `image : String` — illustration.
 * `lien : String` — fichier ou lien externe.
 
 **Fonctionnalités**
 
 * Ajouter / modifier un contenu (administrateurs).
-* Consulter, filtrer par type, lire / écouter / télécharger.
+* Consulter, filtrer par catégorie et par format, lire / écouter / télécharger.
 
 Pas d'emprunt ni de stock pour les contenus numériques.
 
 ### Relation
 
 * **Profil 1 — ajoute — 0..\* ContenuMediatheque** (qui a mis le contenu en ligne).
+* **Dossier 0..1 — 0..\* ContenuMediatheque** (voir §8 bis).
 
 ---
 
@@ -317,6 +354,42 @@ Actualités, communiqués, conférences (avec lien YouTube).
 
 * **Profil 1 — rédige — 0..\* Publication** (auteur).
 * **Commission 0..1 — 0..\* Publication** (commission émettrice ; vide = publication générale du bureau).
+* **Dossier 0..1 — 0..\* Publication** (voir §8 bis).
+
+---
+
+## 8 bis. Archives
+
+Les archives sont **la mémoire du comité**. Elles regroupent les publications (articles), les médias de la médiathèque et des **photos**, rangés dans des **dossiers** (ex. « Ramadan 2026 », « Actions sociales »).
+
+### Classe Dossier
+
+**Attributs**
+
+* `titre : String`
+* `description : String`
+* `couverture : String [0..1]` — image de couverture.
+
+### Classe Photo
+
+**Attributs**
+
+* `image : String`
+* `legende : String [0..1]`
+
+**Fonctionnalités**
+
+* Créer / modifier un dossier, y ajouter des photos (administrateurs).
+* Rattacher une publication ou un média à un dossier.
+* Consulter les archives : dossiers, articles, photos, médias récents ; rechercher.
+
+### Relations
+
+* **Profil 0..1 — crée — 0..\* Dossier**.
+* **Dossier 1 ◆— 0..\* Photo** (composition).
+* **Dossier 0..1 — 0..\* Publication** et **Dossier 0..1 — 0..\* ContenuMediatheque**.
+
+Les **témoignages** sont prévus pour une version 2.
 
 ---
 
@@ -365,7 +438,11 @@ Quand le membre valide son panier, l'application crée **une seule `Commande`** 
 ### Cycle de vie d'une commande
 
 1. Le membre valide son panier : la commande est créée avec toutes ses lignes → `EN_ATTENTE`, puis il paie le total en une fois (voir §10).
-2. Le **président Finance** valide → `VALIDEE`. **Le stock est décrémenté à ce moment seulement.** Ou il annule → `ANNULEE`.
+2. Le **président Finance** confirme le paiement → `VALIDEE`. **Le stock est décrémenté à ce moment seulement.** Ou il annule → `ANNULEE`.
+3. La commande est préparée au local du comité → `PRETE` (« prête au retrait »).
+4. Le membre récupère sa commande → `RETIREE`.
+
+La remise se fait uniquement **au local du comité** (la livraison au pavillon et le don ajouté à la commande sont prévus pour une version 2).
 
 Une commande ne peut être validée que si le stock de chaque produit est suffisant.
 
@@ -398,13 +475,13 @@ Une seule classe gère les trois types de paiement.
 
 ### Fonctionnement (option A : déclaratif + validation)
 
-1. Le membre clique sur le bouton **Wave** ou **Orange Money** : il est redirigé vers l'application de paiement.
+1. Le membre clique sur le bouton **Wave** ou **Orange Money** (seuls moyens acceptés, pas d'espèces) : il est redirigé vers l'application de paiement.
 2. Il paie, revient dans l'application et saisit la **référence de transaction** → `EN_ATTENTE`.
 3. Le **président Finance** vérifie et passe le paiement à `CONFIRME` ou `REJETE`.
 
 ### Règles
 
-* **Cotisation** : montant fixe de **1 000 FCFA**, un paiement = **un mois**. Un membre ne peut pas avoir deux cotisations confirmées pour le même mois.
+* **Cotisation** : **facultative** ; montant fixe de **1 000 FCFA**, un paiement = **un mois**. Un membre ne peut pas avoir deux cotisations confirmées pour le même mois.
 * **Don** : montant libre (> 0). Si `anonyme` est vrai, le nom du donateur est caché partout sauf pour la Finance.
 * **Commande** : le montant est égal au total de la commande.
 * L'historique des paiements est conservé ; aucun paiement n'est supprimé.
@@ -473,19 +550,21 @@ Relation : **Profil 1 — 0..\* AbonnementPush**.
 
 ### Classe Parametre
 
-Valeurs de configuration modifiables sans développeur.
+Valeurs de configuration **modifiables depuis l'application, sans toucher au code**. Chaque paramètre est géré par une commission (son président, ou un admin global).
 
-| Clé | Valeur par défaut | Modifiable par |
+| Clé | Valeur par défaut | Géré par |
 |---|---|---|
-| `MONTANT_COTISATION` | `1000.00` | Président Finance, admins globaux |
-| `RAPPEL_JOUR` | `5` (jour du mois) | Président Finance, admins globaux |
-| `RAPPEL_MESSAGE` | texte du rappel | Président Finance, admins globaux |
-| `RAPPEL_ACTIF` | `oui` | Président Finance, admins globaux |
+| `MONTANT_COTISATION` | `1000.00` | Finance |
+| `RAPPEL_JOUR` | `5` (jour du mois) | Finance |
+| `RAPPEL_MESSAGE` | texte du rappel (cotisation facultative) | Finance |
+| `RAPPEL_ACTIF` | `oui` | Finance |
+| `HORAIRES_PRIERE_IMAGE` | vide | Mosquée |
 
 **Attributs**
 
 * `cle : String` (unique)
 * `valeur : String`
+* `gere_par : Enum_code_commission` — commission qui peut le modifier.
 
 ### Tâches automatiques
 
@@ -498,7 +577,7 @@ Le rappel de cotisation est **automatique**, mais le **président Finance** peut
 
 ### Horaires de prière
 
-Calculés par une API externe : aucune classe n'est nécessaire.
+Pour l'instant, les horaires sont une **simple affiche (photo)** montrée sur l'accueil. Le président Mosquée la remplace quand les horaires changent (paramètre `HORAIRES_PRIERE_IMAGE`). Aucune classe n'est nécessaire.
 
 ---
 
@@ -514,7 +593,8 @@ Calculés par une API externe : aucune classe n'est nécessaire.
 | `Enum_type_annonce` | `INFO`, `RAPPEL`, `REPORT`, `ANNULATION` |
 | `Enum_statut_emprunt` | `DEMANDE`, `EN_COURS`, `RENDU`, `REFUSE` |
 | `Enum_type_media` | `LIVRE_NUMERIQUE`, `AUDIO`, `VIDEO`, `DOCUMENT` |
-| `Enum_statut_commande` | `EN_ATTENTE`, `VALIDEE`, `ANNULEE` |
+| `Enum_categorie_media` | `CONFERENCE`, `BAYAAN`, `KHOUTBA`, `RECITATION`, `AUTRE` |
+| `Enum_statut_commande` | `EN_ATTENTE`, `VALIDEE`, `PRETE`, `RETIREE`, `ANNULEE` |
 | `Enum_type_paiement` | `COTISATION`, `DON`, `COMMANDE` |
 | `Enum_moyen_paiement` | `WAVE`, `ORANGE_MONEY` |
 | `Enum_statut_paiement` | `EN_ATTENTE`, `CONFIRME`, `REJETE` |
@@ -524,7 +604,7 @@ Calculés par une API externe : aucune classe n'est nécessaire.
 | `Enum_categorie_cours` | `TAJWID`, `TAFSIR`, `FIQH`, `AQIDA`, `HADITH`, `SIRA`, `LANGUE_ARABE`, `AUTRE` |
 | `Enum_categorie_evenement` | `CONFERENCE`, `SEMINAIRE`, `RAMADAN`, `SORTIE`, `SOCIAL`, `AUTRE` |
 | `Enum_categorie_livre` | `CORAN_TAFSIR`, `HADITH`, `FIQH`, `AQIDA`, `SIRA_HISTOIRE`, `SPIRITUALITE`, `LANGUE_ARABE`, `AUTRE` |
-| `Enum_categorie_produit` | `VETEMENT`, `ACCESSOIRE`, `EVENEMENT`, `AUTRE` |
+| `Enum_categorie_produit` | `VETEMENT`, `CONSOMMABLE`, `ACCESSOIRE`, `EVENEMENT`, `AUTRE` |
 
 ---
 
@@ -554,6 +634,12 @@ Calculés par une API externe : aucune classe n'est nécessaire.
 | 20 | Profil — AbonnementPush | 1 — 0..\* |
 | 21 | Tache — Affectation | 1 — 0..\* |
 | 22 | Profil est responsable de Tache | 0..1 — 0..\* |
+| 23 | Cours ◆ SupportCours | 1 — 0..\* |
+| 24 | Profil — SuiviSeance — Seance | 1 — 0..\* / 0..\* — 1 |
+| 25 | Profil crée Dossier | 0..1 — 0..\* |
+| 26 | Dossier ◆ Photo | 1 — 0..\* |
+| 27 | Dossier — Publication | 0..1 — 0..\* |
+| 28 | Dossier — ContenuMediatheque | 0..1 — 0..\* |
 
 ---
 
@@ -566,6 +652,7 @@ Le projet n'a pas de backend dédié : il n'y a ni contrôleurs, ni repositories
 3. **Permissions** → règles **RLS** sur chaque table, conformes au tableau du §2.
 4. **Cohérence** (stock des produits, disponibilité des livres, unicité des inscriptions et cotisations, total des commandes) → contraintes, fonctions SQL et triggers.
 5. **Profil** → table liée 1–1 à `auth.users`, créée automatiquement à l'inscription.
-6. **Tâches planifiées et notifications** → `pg_cron` + Edge Function d'envoi Web Push.
-7. **Frontend** → appels Supabase regroupés par domaine dans `src/services/`, types dans `src/types/`.
-8. Ne pas inventer d'attributs ou de règles absents de cette spécification ; signaler toute ambiguïté avant une modification structurelle.
+6. **Fichiers** → Supabase Storage : espace public `images` (produits, photos, couvertures, affiche des horaires) et espace privé `supports-cours` (PDF réservés aux inscrits).
+7. **Tâches planifiées et notifications** → `pg_cron` + Edge Function d'envoi Web Push.
+8. **Frontend** → appels Supabase regroupés par domaine dans `src/services/`, types dans `src/types/`.
+9. Ne pas inventer d'attributs ou de règles absents de cette spécification ; signaler toute ambiguïté avant une modification structurelle.

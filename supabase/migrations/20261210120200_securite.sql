@@ -1,5 +1,5 @@
 -- =============================================================================
--- CI-EPT — Migration 3/4 : règles d'accès (Row Level Security)
+-- CI-EPT — Migration 3/5 : règles d'accès (Row Level Security)
 -- Référence : docs/specification-diagramme-classes.md (§2, permissions)
 --
 -- Principes :
@@ -19,6 +19,10 @@ alter table public.cours               enable row level security;
 alter table public.seance              enable row level security;
 alter table public.inscription_cours   enable row level security;
 alter table public.annonce_cours       enable row level security;
+alter table public.support_cours       enable row level security;
+alter table public.suivi_seance        enable row level security;
+alter table public.dossier             enable row level security;
+alter table public.photo               enable row level security;
 alter table public.evenement           enable row level security;
 alter table public.participation       enable row level security;
 alter table public.livre               enable row level security;
@@ -100,6 +104,27 @@ create policy annonce_modification on public.annonce_cours for update to authent
 create policy annonce_suppression on public.annonce_cours for delete to authenticated
   using (public.peut_gerer('FORMATION'));
 
+-- Supports : comme les séances, réservés aux inscrits
+create policy support_lecture on public.support_cours for select to authenticated
+  using (public.est_inscrit(cours_id) or public.peut_gerer('FORMATION'));
+create policy support_ajout on public.support_cours for insert to authenticated
+  with check (public.peut_gerer('FORMATION'));
+create policy support_modification on public.support_cours for update to authenticated
+  using (public.peut_gerer('FORMATION')) with check (public.peut_gerer('FORMATION'));
+create policy support_suppression on public.support_cours for delete to authenticated
+  using (public.peut_gerer('FORMATION'));
+
+-- Progression : chacun ne voit et ne coche que la sienne, sur les cours où il est inscrit
+create policy suivi_lecture on public.suivi_seance for select to authenticated
+  using (profil_id = (select auth.uid()) or public.peut_gerer('FORMATION'));
+create policy suivi_ajout on public.suivi_seance for insert to authenticated
+  with check (profil_id = (select auth.uid()) and public.est_inscrit_seance(seance_id));
+create policy suivi_modification on public.suivi_seance for update to authenticated
+  using (profil_id = (select auth.uid()))
+  with check (profil_id = (select auth.uid()) and public.est_inscrit_seance(seance_id));
+create policy suivi_suppression on public.suivi_seance for delete to authenticated
+  using (profil_id = (select auth.uid()));
+
 -- -----------------------------------------------------------------------------
 -- Événements et participations
 -- -----------------------------------------------------------------------------
@@ -144,6 +169,27 @@ create policy emprunt_demande on public.emprunt for insert to authenticated
     and date_retour_prevue is null
     and date_retour_effective is null
   );
+
+-- -----------------------------------------------------------------------------
+-- Archives : dossiers et photos (gérés par les administrateurs)
+-- -----------------------------------------------------------------------------
+create policy dossier_lecture on public.dossier for select to authenticated
+  using (true);
+create policy dossier_ajout on public.dossier for insert to authenticated
+  with check (public.est_admin() and cree_par = (select auth.uid()));
+create policy dossier_modification on public.dossier for update to authenticated
+  using (public.est_admin()) with check (public.est_admin());
+create policy dossier_suppression on public.dossier for delete to authenticated
+  using (public.est_admin());
+
+create policy photo_lecture on public.photo for select to authenticated
+  using (true);
+create policy photo_ajout on public.photo for insert to authenticated
+  with check (public.est_admin() and ajoute_par = (select auth.uid()));
+create policy photo_modification on public.photo for update to authenticated
+  using (public.est_admin()) with check (public.est_admin());
+create policy photo_suppression on public.photo for delete to authenticated
+  using (public.est_admin());
 
 -- -----------------------------------------------------------------------------
 -- Médiathèque et publications
@@ -237,8 +283,10 @@ create policy abonnement_suppression on public.abonnement_push for delete to aut
 
 create policy parametre_lecture on public.parametre for select to authenticated
   using (true);
+-- chaque paramètre est modifié par la commission qui le gère (Finance : cotisation et rappel ;
+-- Mosquée : affiche des horaires de prière)
 create policy parametre_modification on public.parametre for update to authenticated
-  using (public.peut_gerer('FINANCE')) with check (public.peut_gerer('FINANCE'));
+  using (public.peut_gerer(gere_par)) with check (public.peut_gerer(gere_par));
 create policy parametre_ajout on public.parametre for insert to authenticated
   with check (public.est_admin_global());
 create policy parametre_suppression on public.parametre for delete to authenticated
