@@ -110,11 +110,11 @@ docker compose up --build
 
 ### 4. Créer le premier administrateur
 
-Inscris-toi dans l'application, puis dans l'éditeur SQL de Supabase Studio :
+En local, le compte `amir@ci-ept.test` est déjà administrateur (données de démonstration). Sur un projet en ligne, suivre la procédure de [`docs/deploiement.md`](docs/deploiement.md#créer-le-premier-administrateur-sur-un-projet-en-ligne).
 
-```sql
-update public.profil set role = 'AMIR' where email = 'ton-email@ept.sn';
-```
+### 5. Déploiement
+
+Préproduction (`develop`) et production (`main`) : Vercel pour le site, Supabase en ligne pour la base, migrations envoyées automatiquement par GitHub Actions. Voir [`docs/deploiement.md`](docs/deploiement.md).
 
 ---
 
